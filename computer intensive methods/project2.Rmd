@@ -1,0 +1,293 @@
+---
+title: "R Notebook"
+output: html_notebook
+---
+
+```{r}
+library(glm2)
+data(crabs)
+names(crabs)
+mod_full <- glm(Satellites ~ Width + GoodSpine, family = poisson, data = crabs)
+print(mod_full)
+mod_nested <- glm(Satellites ~ Width, family = poisson, data = crabs)
+lrt_t <- -2*(logLik(mod_nested)[1]-logLik(mod_full)[1])
+(p.val <- pchisq(lrt_t, df = attr(logLik(mod_full),"df")-attr(logLik(mod_nested),"df"),
+lower.tail = FALSE))
+```
+
+```{r}
+#Q2
+##PARAMETRIC BOOTSTRAP
+n <- nrow(crabs)
+B <- 1000
+crabs[ , "new_satellites"] <- NA
+pboot_lrt <- c()
+
+set.seed(1234)
+for(i in 1:B) {
+mean_satellites <- predict(mod_nested, newdata = crabs, type = "response")
+for(j in 1:n) {crabs[j, "new_satellites"] <- rpois(1, mean_satellites[j])}
+(glm(new_satellites ~ Width, family = poisson, data = crabs))
+pboot_lrt[i] <-
+-2*(logLik(glm(new_satellites ~ Width, family = poisson, data = crabs))[1] -
+logLik(glm(new_satellites ~ Width + GoodSpine, family = poisson, data = crabs))[1])
+}
+
+((sum(pboot_lrt > lrt_t) + 1)/(B+1))
+
+
+```
+
+```{r}
+
+hist(pboot_lrt,ylab=NULL,main=NULL,breaks=100)
+
+
+```
+
+```{r}
+data(crabs)
+names(crabs)
+n <- nrow(crabs)
+B <- 10
+npboot_lrt <- c()
+set.seed(1234)
+mean_satellites <- exp(coef(mod_full)[[1]]+coef(mod_full)[[2]]*crabs$Width)
+for(j in 1:n) {crabs[j, "new_satellites"] <- rpois(1, mean_satellites[j])}
+print(crabs)
+for(i in 1:B) {
+boot <- sample(1:n,n,replace = TRUE)
+npboot_lrt[i] <-
+-2*(logLik(glm(new_satellites ~ Width, family = poisson, data = crabs[boot, ]))[1] -
+logLik(glm(new_satellites ~ Width + GoodSpine, family = poisson, data = crabs[boot,]))[1])
+}
+print((sum(npboot_lrt > lrt_t) + 1)/(B+1))
+```
+
+```{r}
+df <- data.frame(vals=NA, name=NA)
+df[1:30000,"vals"] <- c(rchisq(1E3,1),pboot_lrt,npboot_lrt)
+df[1:30000,"name"] <-c(rep("chisq",1E3),rep("pboot",1E3),rep("npboot",1E3))
+```
+
+```{r}
+library(ggplot2)
+ggplot(df, aes(x=vals, color=name)) +
+geom_density()+
+xlim(c(0,5))+
+xlab("LRT statistic")+
+labs(col="")
+```
+```{r}
+data(crabs)
+names(crabs)
+n <- nrow(crabs)
+B <- 1000
+perm_lrt <- c()
+set.seed(1234)
+for(i in 1:B) {
+perm_lrt[i] <- -2*(logLik(glm(Satellites ~ Width, family = poisson, data = crabs))[1] -
+logLik(glm(Satellites ~ Width + sample(GoodSpine), family = poisson, data = crabs))[1])
+}
+((sum(perm_lrt > lrt_t) + 1)/(B+1))
+```
+```{r}
+hist(perm_lrt,ylab=NULL,main=NULL,breaks=100)
+```
+```{r}
+extra <- c(0.7,-1.6,-0.2,-1.2,-0.1,3.4,3.7,0.8,0.0,2.0,
+1.9,0.8,1.1,0.1,-0.1,4.4,5.5,1.6,4.6,4.3)
+group <- c(rep(1,10),rep(2,10))
+ID <- c(1:20)
+sleep <- data.frame(extra,group,ID)
+head(sleep,4)
+```
+
+```{r}
+var(sleep[sleep$group==1,"extra"])
+var(sleep[sleep$group==2,"extra"])
+t.test(sleep[sleep$group==1,"extra"], sleep[sleep$group==2,"extra"],
+equal.var = TRUE,two.sided=T)
+thresh1 <- t.test(sleep[sleep$group==1,"extra"], sleep[sleep$group==2,"extra"],
+equal.var = TRUE)$statistic
+sleep$extra_cen <- NA
+sleep[sleep$group==1,"extra_cen"] <- sleep[sleep$group==1,"extra"] -
+mean(sleep[sleep$group==1,"extra"]) + mean(sleep$extra)
+sleep[sleep$group==2,"extra_cen"] <- sleep[sleep$group==2,"extra"] -
+mean(sleep[sleep$group==2,"extra"]) + mean(sleep$extra)
+print(sleep)
+```
+
+```{r}
+n <- nrow(sleep)
+B <- 10
+t1 <- c()
+set.seed(1234)
+for(i in 1:B) {
+boot <- sample(1:n,n,replace = TRUE)
+new_sleep <- sleep[boot, ]
+t1[i] <- t.test(new_sleep[1:10,"extra_cen"], new_sleep[11:20,"extra_cen"],
+equal.var = TRUE)$statistic
+}
+((sum(abs(t1) > abs(thresh1)) + 1)/(B+1))
+```
+```{r}
+rob_t <- function(vec1,vec2) {
+m1 <- median(vec1)
+m2 <- median(vec2)
+sm <- sum(abs(vec1-m1)) + sum(abs(vec2-m2))
+return((m1-m2)/sm)
+}
+thresh2 <- rob_t(sleep[sleep$group==1,"extra"],sleep[sleep$group==2,"extra"])
+n <- nrow(sleep)
+B <- 1E4
+t2 <- c()
+sleep$extra_new <- NA
+set.seed(1234)
+for(i in 1:B) {
+sleep$extra_new <- rnorm(20, mean = mean(sleep$extra), sd = sd(sleep$extra))
+t2[i] <- rob_t(sleep$extra_new[1:10],sleep$extra_new[11:20])
+}
+((sum(abs(t2) > abs(thresh2)) + 1)/(B+1))
+```
+```{r}
+n <- nrow(sleep)
+boot_stat <- c()
+set.seed(1234)
+for(i in 1:B) {
+boot1 <- sample(1:10,n,replace = TRUE)
+boot2 <- sample(11:20,n,replace = TRUE)
+new_sleep <- sleep[c(boot1,boot2), ]
+boot_stat[i] <- (mean(new_sleep[1:10,"extra"]) - mean(new_sleep[11:20,"extra"]))-
+(median(new_sleep[1:10,"extra"]) - median(new_sleep[11:20,"extra"]))
+}
+obs_stat <- (mean(sleep[sleep$group==1,"extra"])-mean(sleep[sleep$group==2,"extra"]))-
+(median(sleep[sleep$group==1,"extra"])-median(sleep[sleep$group==2,"extra"]))
+mean(boot_stat)-obs_stat
+```
+```{r}
+ID <- c(1:10)
+x1 <- c(0.8,-1.23,1.25,-0.28,-0.03,0.61,1.43,-0.54,-0.35,-1.60)
+x2 <- c(0.64,-1.69,1.47,-0.14,-0.18,0.43,1.61,-0.31,-0.38,-1.82)
+ratio <- data.frame(ID,x1,x2)
+```
+
+```{r}
+mean(x1)/mean(x2)
+```
+```{r}
+n <- nrow(ratio)
+B <- 1E3
+r_boot <- c()
+set.seed(1234)
+for(i in 1:B) {
+boot <- sample(1:n,n,replace = TRUE)
+new_ratio <- ratio[boot, ]
+r_boot[i] <- mean(new_ratio[,"x1"])/mean(new_ratio[,"x2"])
+}
+sqrt(sum((r_boot-mean(r_boot))^2)/(length(r_boot)-1))
+sum(is.infinite(r_boot))
+r_boot2 <- r_boot[!is.infinite(r_boot)]
+sqrt(sum((r_boot2-mean(r_boot2))^2)/(length(r_boot2)-1))
+#Q2 - jackknife
+r_jack <- c()
+for(i in 1:n) {
+r_jack[i] <- mean(ratio[-i,"x1"])/mean(ratio[-i,"x2"])
+}
+sqrt(((length(r_jack)-1)/length(r_jack))*sum((r_jack-mean(r_jack))^2))
+```
+```{r}
+n <- nrow(ratio)
+B <- 1E4
+r_boot <- c()
+set.seed(1234)
+for(i in 1:B) {
+boot <- sample(1:n,n,replace = TRUE)
+new_ratio <- ratio[boot, ]
+r_boot[i] <- mean(new_ratio[,"x1"])/mean(new_ratio[,"x2"])
+}
+10
+quantile(r_boot, probs = c(0.025,0.975))
+```
+
+```{r}
+ratio$x1_cen2 <- ratio$x1-mean(ratio$x1)+mean(ratio$x2)
+n <- nrow(ratio)
+B <- 1E4
+r_boot <- c()
+set.seed(1234)
+for(i in 1:B) {
+boot <- sample(1:n,n,replace = TRUE)
+new_ratio <- ratio[boot, ]
+r_boot[i] <- mean(new_ratio[,"x1_cen2"])/mean(new_ratio[,"x2"])
+}
+(sum(r_boot > 1)+1)/(B+1)
+```
+question 4
+```{r}
+ID <- c(1:10)
+x1 <- c(0.8,-1.23,1.25,-0.28,-0.03,0.61,1.43,-0.54,-0.35,-1.60)
+x2 <- c(0.64,-1.69,1.47,-0.14,-0.18,0.43,1.61,-0.31,-0.38,-1.82)
+diff <- data.frame(ID,x1,x2)
+```
+
+```{r}
+t.test(diff$x1-diff$x2)
+```
+```{r}
+n <- nrow(diff)
+B <- 1E4
+t.hat <- mean(diff$x1-diff$x2)
+se.t.hat <- sqrt(var(diff$x1-diff$x2)/10)
+t.boot <- c()
+set.seed(1234)
+for(i in 1:B) {
+boot <- sample(1:n,n,replace = TRUE)
+new_diff <- diff[boot, ]
+x.boot <- new_diff$x1 - new_diff$x2
+mean.boot <- mean(x.boot)
+se.boot<-sqrt(var(x.boot)/n)
+t.boot[i]<-(mean.boot-t.hat)/se.boot
+}
+quantile(t.boot,probs=c(0.025,0.975))
+
+t.hat-2.431957*se.t.hat
+t.hat+2.2330*se.t.hat
+```
+
+```{r}
+##Percentile
+n <- nrow(diff)
+B <- 1E4
+mean_boot <- c()
+set.seed(1234)
+for(i in 1:B) {
+boot <- sample(1:n,n,replace = TRUE)
+new_diff <- diff[boot, ]
+mean_boot[i] <- mean(new_diff[,"x1"]-new_diff[,"x2"])
+}
+quantile(mean_boot, probs = c(0.025,0.975))
+```
+
+```{r}
+mean(diff$x1-diff$x2)
+diff_cen<-as.data.frame(diff$x1-diff$x2-mean(diff$x1-diff$x2))
+
+colnames(diff_cen) <- "diff"
+mean(diff_cen$diff)
+n <- nrow(diff_cen)
+B <- 1E4
+mean_boot <- c()
+set.seed(1234)
+for(i in 1:B) {
+boot <- sample(1:n,n,replace = TRUE)
+new_diff_cen <- diff_cen[boot, ]
+mean_boot[i] <- mean(new_diff_cen)
+}
+((sum(abs(mean_boot) > 0.043) + 1)/(B+1))
+```
+
+```{r}
+hist(mean_boot)
+```
+

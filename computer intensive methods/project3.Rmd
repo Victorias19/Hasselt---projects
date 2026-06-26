@@ -1,0 +1,404 @@
+---
+title: "project comp_inten_meth"
+author: "Victoria Strakhova"
+date: "1/21/2023"
+output: pdf_document
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE)
+```
+
+## R Markdown
+
+```{r}
+library("DAAG")
+data(nassCDS)
+names(nassCDS)
+```
+
+```{r}
+nassCDS$dead<-ifelse(nassCDS$dead=='dead', 1,0)
+head(nassCDS,n=3)
+```
+```{r}
+part_1<-nassCDS[, c('ageOFocc', 'dead')]
+part_1
+```
+```{r}
+part_1$case<-ifelse(part_1$dead==1, 1, 1)
+part_1
+```
+```{r}
+part_1_agg<-aggregate(cbind(part_1$dead,part_1$case), by=list(ageOFocc=part_1$ageOFocc), FUN=sum)
+part_1_agg
+```
+
+
+```{r}
+P=dead/case
+ageOFocc<-part_1_agg$ageOFocc
+dead<-part_1_agg$V1
+case<-part_1_agg$V2
+alive<-case-dead
+classical_model<-glm(cbind(dead,alive)~ageOFocc,family=binomial(link = "logit"))
+summary(classical_model)
+
+
+```
+```{r}
+newdata<-data.frame(ageOFocc=c(1:200))
+plot(predict(classical_model,newdata ,type="response"))
+
+```
+```{r}
+age_50<-abs(coef(classical_model)[1]/coef(classical_model)[2])
+age_50
+```
+
+```{r}
+install.packages("boot")
+install.packages("nptest")
+install.packages("rsample")
+```
+
+```{r}
+library(boot)
+library(tidyverse)
+library(nptest)
+library(rsample)
+```
+
+```{r}
+data_1<-data.frame(ageOFocc,P)
+n<-length(ageOFocc)
+index<-c(1:n)
+B<-2000
+result.b<-c(1:B)
+for (i in 1:B)
+{
+index.b<-sample(index,n,replace=TRUE)
+data_1.b<-data_1[index.b,]
+fit.glm.b<-glm(data_1.b$P ~ data_1.b$ageOFocc, family=binomial(link='logit'))
+result.b[i]<-abs(summary(fit.glm.b)$coeff[1]/summary(fit.glm.b)$coeff[2])
+}
+```
+
+```{r}
+hist(result.b,nclass=100,xlim=c(80,400),col=13 )
+```
+```{r}
+fit.model<-glm(cbind(dead,alive)~ageOFocc,family=binomial(link = "logit"))
+summary(fit.model)
+
+```
+```{r}
+fit.model0<-glm(cbind(dead,alive)~1,family=binomial(link = "logit"))
+summary(fit.model0)
+```
+
+
+```{r}
+eta<- -3.05484
+prob.i<-exp(eta)/(1+exp(eta))
+prob.i<-rep(prob.i,82)
+```
+
+
+```{r}
+B<-1000
+odds.boot<-matrix(0,82,B)
+test.stat<-coeff.boot<-matrix(0,2,B)
+dead.boot<-c(1:82)
+for(b in 1:B)
+{
+for(i in 1:82)
+{
+dead.boot[i]<-sum(rbinom(case[i],1,prob.i[i]))
+}
+alive.boot<-case-dead.boot
+fit.boot<-glm(cbind(dead.boot,alive.boot)~ageOFocc,family=binomial(link = "logit"))
+odds.boot[,b]<-exp(fit.boot$fit)
+coeff.boot[,b]<-fit.boot$coefficients
+test.stat[,b]<-summary(fit.boot)$coefficients[,3]
+}
+```
+
+```{r}
+hist(odds.boot,col=100,nclass=50)
+```
+```{r}
+par(mfrow=c(1,2))
+hist(coeff.boot[2,],main="beta",xlim=c(-0.025,0.05))
+lines(c(fit.model$coefficients[2],fit.model$coefficients[2]),c(0,300),
+      col=2,lwd=2)
+hist(test.stat[2,],main="t-beta",xlim=c(-10,10))
+lines(c(9.903614,9.903614),c(0,300),
+      col=2,lwd=2)
+```
+
+```{r}
+p33=dead[18]/case[18]
+p33
+```
+
+```{r}
+
+B <- 500
+m.boot <- c(1:B)
+for(b in 1:B)
+{
+for(i in 1:82)
+{
+dead.boot[i]<-sum(rbinom(case[i],1,P[i]))
+}
+
+fit.boot<-glm(cbind(dead.boot,alive.boot)~ageOFocc,family=binomial(link = "logit"))
+m.boot[b]<-1/(1+exp(-fit.boot$coefficients[1]-33*fit.boot$coefficients[2]))-p33
+}
+
+```
+
+```{r}
+hist(m.boot,xlim=c(-0.003,0.008),nclass=100,col=60)
+```
+
+question 2
+
+
+
+
+
+
+```{r}
+n <- nrow(nassCDS)
+B <- 1000
+index <- c(1:n)
+beta0 <- beta1 <- c(1:B)
+for(i in 1:B) {
+  i.boot <- sample(index, size = n, replace = T)
+  nassCDS$dead.boot <- nassCDS$dead[i.boot]
+  nassCDS$ageOFocc.boot <- nassCDS$ageOFocc[i.boot]
+  fit.boot <- glm(dead.boot ~ ageOFocc.boot,family = "binomial",data=nassCDS)
+  beta0[i] <- fit.boot$coeff[1]
+  beta1[i] <- fit.boot$coeff[2]
+}
+```
+
+
+```{r}
+ quantile(beta0, probs = c(0.025, 0.975))
+```
+
+```{r}
+hist(beta0)
+```
+
+
+```{r}
+quantile(beta1, probs = c(0.025, 0.975))
+```
+
+```{r}
+hist(beta1)
+```
+Question 3
+The observation unit:
+Xi - probability of death without airbag xi∼B(π1,n)  
+Yi - probability of death with airbag yi∼B(π2,m) 
+```{r}
+table_3<-table(nassCDS$airbag, nassCDS$dead) 
+```
+
+```{r}
+install.packages('epitools')
+
+library(epitools)
+```
+
+```{r}
+z<-oddsratio(table_3)
+z
+```
+The ratio of death outcome with airbag is 0.6112615 compare to the chance of death without
+According to the test results, the use of airbag decreases probapility of death outcome
+```{r}
+n.none<-11129+669
+n.airbag<-13908+511
+none<-c(rep(1,669),rep(0,11129))
+airbag<-c(rep(1,511),rep(0,13908))
+P.none<-669/(11129+669)
+P.airbag<-511/(13908+511)
+
+```
+
+
+```{r}
+B<-1000
+z.b<-c(1:B)
+for(i in 1:B)
+{
+S1<-sum(rbinom(n.none,1,P.airbag))
+P.none.b<-S1/(11129+669)
+S2<-sum(rbinom(n.airbag,1,P.none))
+P.airbag.b<-S2/(13908+511)
+z.b[i]<-P.none.b/P.airbag.b
+}
+```
+
+
+```{r}
+cir<-quantile(z.b,probs=c(0.025,0.975))
+
+hist(z.b,nclass=50,xlim=c(0.45,0.8),probability=TRUE,col=0)
+lines(c(cir[1],cir[1]),c(0,12),lwd=5,col=3)
+lines(c(cir[2],cir[2]),c(0,12),lwd=5,col=3)
+
+```
+```{r}
+cir
+```
+```{r}
+table_3<-table(nassCDS$airbag, nassCDS$dead) 
+Xsq <- chisq.test(table_3)
+Xsq
+```
+```{r}
+qchisq(p=.05, df=1, lower.tail=FALSE)
+```
+
+
+```{r}
+pearson.b<-c(1:B)
+z.i<-c(airbag,none)
+nz<-length(z.i)
+nz
+```
+```{r}
+for(i in 1:B)
+{
+z.boot<-sample(z.i,size=nz,replace =FALSE)
+x.boot<-z.boot[1:n.none]
+y.boot<-z.boot[(n.none+1):nz]
+S1<-sum(x.boot)
+S2<-sum(y.boot)
+table_3 <- matrix(c(S1,11798,S2,14419),byrow=TRUE,ncol=2)
+value<-chisq.test(table_3)
+pearson.b[i]<-value$statistic
+}
+```
+
+
+
+
+```{r}
+hist(pearson.b,nclass=50,col=3)
+lines(c(qchisq(p = .025, df =1 , lower.tail = FALSE),qchisq(p = .025, df =1 , lower.tail = FALSE)),c(0,80),lwd=5,col=6)
+
+```
+```{r}
+quantile(pearson.b,probs=c(0.95))
+```
+
+
+question 4
+```{r}
+proportion_female=nrow(nassCDS[nassCDS$dead==1&nassCDS$sex=='f',])/nrow(nassCDS[nassCDS$sex=='f',])*100
+proportion_male=nrow(nassCDS[nassCDS$dead==1&nassCDS$sex=='m',])/nrow(nassCDS[nassCDS$sex=='m',])*100
+proportion_female
+```
+
+```{r}
+proportion_male
+```
+
+```{r}
+tab_4<-table(nassCDS$sex, nassCDS$dead) 
+tab_4
+```
+
+```{r}
+prop.test(table(nassCDS$dead, nassCDS$sex), correct=FALSE) 
+```
+
+```{r}
+n.female<-11784+464
+n.male<-13253+716
+female<-c(rep(1,464),rep(0,11784))
+male<-c(rep(1,716),rep(0,13253))
+P.female<-464/(11784+464)
+P.male<-716/(13253+716)
+```
+
+```{r}
+P.tot<-(716+464)/(11784+464+13253+716)
+P.tot
+```
+
+```{r}
+z<-(P.male-P.female)/sqrt(P.tot*(1-P.tot)*(1/n.female+1/n.male))
+z
+```
+
+
+H0π1=π2
+```{r}
+B<-1000
+z.b<-c(1:B)
+for(i in 1:B)
+{
+S1<-sum(rbinom(n.female,1,P.tot))
+P.female.b<-S1/(11784+464)
+S2<-sum(rbinom(n.male,1,P.tot))
+P.male.b<-S2/(13253+716)
+P.tot.b<-(S1+S2)/(n.female+n.male)
+z.b[i]<-(P.male.b-P.female.b)/sqrt(P.tot.b*(1-P.tot.b)*(1/n.female+1/n.male))
+}
+```
+
+```{r}
+hist(z.b,nclass=50,xlim=c(-6,6),probability=TRUE)
+lines(c(z,z),c(0,100),col=2,lwd=2)
+```
+```{r}
+(1+sum(abs(z.b)>abs(z)))/(B+1)
+```
+  0     1
+  f 11784   464
+  m 13253   716
+part 4
+```{r}
+male <- c(rep("dead",716 ),rep("alive",13253 ))
+female <- c(rep("dead",464 ),rep("alive", 11784 ))
+
+
+propMale <- mean(male == "dead")
+propFemale <- mean(female == "dead")
+
+propMale - propFemale
+```
+```{r}
+diffProp <- numeric()
+
+for(i in 1:1000){
+  
+  Male <- sample(male, replace = TRUE)
+  Female <- sample(female, replace = TRUE)
+  PropMale <- mean( Male   == "dead")
+  PropFemale <- mean(Female == "dead")
+  diffProp[i] <- PropMale - PropFemale
+}
+
+
+```
+```{r}
+cir<-quantile(diffProp,probs=c(0.025,0.975))
+
+hist(diffProp,nclass=50,xlim=c(0,0.03),probability=TRUE)
+lines(c(cir[1],cir[1]),c(0,150),lwd=5,col=3)
+lines(c(cir[2],cir[2]),c(0,150),lwd=5,col=3)
+```
+```{r}
+cir
+```
+
