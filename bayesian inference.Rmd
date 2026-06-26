@@ -1,0 +1,213 @@
+---
+title: "bayesian inference"
+author: "Victoria Strakhova"
+date: "5/18/2023"
+output: pdf_document
+---
+
+```{r}
+
+d = c(0, 62.5, 125, 250, 500)
+N = c(282, 225, 290, 261, 141)
+y = c(67, 34, 193, 250, 141)
+
+model.data <- list('y' = y)
+model.constant <- list('N' = N,'d'=d)
+
+library(nimble)
+binomial<-nimbleCode({
+  for(i in 1:length(y)){
+    y[i]~dbinom(size=N[i],prob=p[i])
+    logit(p[i])<-alpha+beta*d[i]
+  }
+  alpha ~ dnorm(0, 1.0E-6)
+  beta ~ dnorm(0, 1.0E-6)
+})
+
+```
+
+```{r}
+model <- nimbleModel(binomial, 
+                     constants=model.constant,
+                     data=model.data,
+                     inits = list(alpha = 0, beta = 0))
+model.compiled <- compileNimble(model)
+```
+```{r}
+config <- configureMCMC(model, monitors = c('alpha', 'beta'))
+MCMC <- buildMCMC(config)
+
+compiled_MCMC <- compileNimble(MCMC, project = model)
+
+chain1 <- runMCMC(compiled_MCMC, niter = 3000, nburnin = 1000)
+chain2 <- runMCMC(compiled_MCMC, niter = 3000, nburnin = 1000, inits = list(alpha = 1, beta = 1))
+
+```
+
+```{r}
+out <- nimbleMCMC(model,
+                  niter=3000,nburnin=1000,thin=1,
+                  summary=TRUE)
+
+```
+
+```{r}
+library(knitr)
+summary_df <- as.data.frame(out$summary)
+summary_df
+```
+```{r}
+library(coda)
+par(mfrow=c(1,1))
+
+traceplot(as.mcmc(out$samples))
+densplot(as.mcmc(out$samples))
+```
+
+
+
+
+
+
+
+```{r}
+mcmc1 <- as.mcmc(chain1)
+mcmc2 <- as.mcmc(chain2)
+mcmc_combined <- as.matrix(mcmc.list(mcmc1, mcmc2))
+
+alpha_hat <- mean(mcmc_combined[, "alpha"])
+beta_hat <- mean(mcmc_combined[, "beta"])
+
+d_0<-seq(0, 500, by = 10)
+logit_p_hat <- alpha_hat + beta_hat * d_0
+p_hat <- 1 / (1 + exp(-logit_p_hat))
+
+# observed probabilities
+p_observed <- y / N
+```
+
+
+```{r}
+(gelman.diag(mcmc.list(mcmc1, mcmc2),confidence = 0.95))
+```
+
+```{r}
+gelman.plot(mcmc.list(mcmc1, mcmc2),confidence = 0.95)
+```
+
+```{r}
+plot(p_observed ~ d,  
+     xlab = "Dose", ylab = "Probability of Malformation",
+     main = "Observed vs. Posterior",
+     type = "n") 
+points(p_hat ~ d_0, col = "blue", type = "l") 
+points(p_observed ~ d,  pch = 16) 
+legend("bottomright", legend = c("Posterior", "Observed"), 
+       col = c("blue", "black"), pch = c("-", "-"))
+
+
+```
+
+```{r}
+P_Null=exp(summary_df$Mean[1])/(1+exp(summary_df$Mean[1]))
+P_Null
+```
+```{r}
+q_star=0.05*(1-P_Null)+P_Null
+q_star
+```
+```{r}
+samples <- as.data.frame(out$samples)
+
+BMD_results <- (logit(q_star) - samples$alpha) / samples$beta
+
+mean(BMD_results)
+```
+```{r}
+
+
+d = c(0, 62.5, 125, 250, 500)
+N = c(282, 225, 290, 261, 141)
+y = c(67, 34, 193, 250, 141)
+
+model_1.data <- list('y' = y)
+model_1.constant <- list('N' = N,'d'=d)
+
+library(nimble)
+binomial<-nimbleCode({
+  for(i in 1:length(y)){
+    y[i]~dbinom(size=N[i],prob=p[i])
+    logit(p[i])<-alpha+beta*(d[i]-tau)*step(d[i]-tau)
+  }
+  alpha ~ dnorm(0, 1.0E-6)
+  beta ~ dnorm(0, 1.0E-6)
+  tau~dnorm(62.5, 1/62.5)
+})
+
+model_1 <- nimbleModel(binomial, 
+                     constants=model_1.constant,
+                     data=model_1.data,
+                     inits = list(alpha = 0, beta = 0, tau=0))
+model_1.compiled <- compileNimble(model_1)
+```
+
+
+
+```{r}
+config <- configureMCMC(model_1, monitors = c('alpha', 'beta','tau'))
+MCMC <- buildMCMC(config)
+
+compiled_MCMC <- compileNimble(MCMC, project = model_1)
+
+chain1_1 <- runMCMC(compiled_MCMC, niter = 10000, nburnin = 1000)
+chain2_1 <- runMCMC(compiled_MCMC, niter = 10000, nburnin = 1000, inits = list(alpha = 1, beta = 1,tau=20))
+```
+
+```{r}
+out_1 <- nimbleMCMC(model_1,
+                  niter=10000,nburnin=1000,thin=1,
+                  summary=TRUE)
+```
+
+
+```{r}
+library(coda)
+par(mfrow=c(1,3))
+
+traceplot(as.mcmc(out_1$samples))
+densplot(as.mcmc(out_1$samples))
+```
+```{r}
+summary_df <- as.data.frame(out_1$summary)
+summary_df
+```
+```{r}
+mcmc1_1 <- as.mcmc(chain1_1)
+mcmc2_1 <- as.mcmc(chain2_1)
+mcmc_combined_1 <- as.matrix(mcmc.list(mcmc1_1, mcmc2_1))
+
+alpha_hat_1 <- mean(mcmc_combined_1[, "alpha"])
+beta_hat_1 <- mean(mcmc_combined_1[, "beta"])
+tau_hat_1 <- mean(mcmc_combined_1[, "tau"])
+
+d_1<-seq(0, 500, by = 10)
+p_hat_1 <-1 / (1 + exp(-(alpha_hat_1 + beta_hat_1 * (d_1 - tau_hat_1) * (d_1 > tau_hat_1)))) 
+
+
+
+
+
+
+plot(p_hat_1 ~ d_1, 
+     xlab = "Dose", ylab = "Probability of Malformation",
+     main = "model_1 vs. model_2",
+     type = "n") 
+points(p_hat ~ d_0, col = "black", type = "l") 
+points(p_hat_1~ d_1, col = "red", type = "l") 
+legend("bottomright", legend = c("model_1", "model_2"), 
+       col = c("black", "red"), pch = c("-", "-"))
+```
+```{r}
+p_hat_1
+```
+
